@@ -1,5 +1,29 @@
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 export const AUTH_TOKEN_KEY = "mydoc_auth_token";
+export const ADMIN_RETURN_TOKEN_KEY = "mydoc_admin_return_token";
+export const ADMIN_RETURN_EMAIL_KEY = "mydoc_admin_return_email";
+
+export function getAdminReturnSession(): { token: string; email: string } | null {
+  if (typeof window === "undefined") return null;
+  const token = sessionStorage.getItem(ADMIN_RETURN_TOKEN_KEY);
+  const email = sessionStorage.getItem(ADMIN_RETURN_EMAIL_KEY);
+  if (!token) return null;
+  return { token, email: email || "Admin" };
+}
+
+export function setAdminReturnSession(token: string, email: string): void {
+  if (typeof window !== "undefined") {
+    sessionStorage.setItem(ADMIN_RETURN_TOKEN_KEY, token);
+    sessionStorage.setItem(ADMIN_RETURN_EMAIL_KEY, email);
+  }
+}
+
+export function clearAdminReturnSession(): void {
+  if (typeof window !== "undefined") {
+    sessionStorage.removeItem(ADMIN_RETURN_TOKEN_KEY);
+    sessionStorage.removeItem(ADMIN_RETURN_EMAIL_KEY);
+  }
+}
 
 // --- Fast In-Memory Client Cache (Instant Tab Switching) ---
 interface CacheEntry<T> {
@@ -360,6 +384,15 @@ export const api = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Не удалось удалить пользователя");
     }
+  },
+
+  async adminImpersonateUser(userId: number): Promise<AuthResponse> {
+    const res = await authFetch(`${API_BASE}/admin/impersonate/${userId}`, { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Не удалось войти в аккаунт пользователя");
+    }
+    return res.json();
   },
 
   // Patients

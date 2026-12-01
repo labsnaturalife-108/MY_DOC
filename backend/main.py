@@ -17,6 +17,7 @@ from .auth import (
     hash_password,
     verify_password,
     create_access_token,
+    is_impersonated_request,
     get_current_user,
     get_optional_user,
     get_current_user_or_query,
@@ -214,8 +215,11 @@ def get_me(
     current_user: models.User = Depends(get_current_user),
 ):
     # Track returning authenticated sessions (throttled to once per 30 minutes)
+    # Skip if this is an admin impersonation session so user stats stay clean
     now = datetime.utcnow()
-    if not current_user.last_login_at or (now - current_user.last_login_at) >= timedelta(minutes=30):
+    if not is_impersonated_request(request.headers.get("authorization")) and (
+        not current_user.last_login_at or (now - current_user.last_login_at) >= timedelta(minutes=30)
+    ):
         try:
             current_user.last_login_at = now
             current_user.login_count = (current_user.login_count or 0) + 1
@@ -355,6 +359,40 @@ def admin_delete_user(
     email = target.email
     _delete_user_completely(db, target)
     return {"success": True, "message": f"Пользователь {email} удалён"}
+
+@app.post("/api/admin/impersonate/{user_id}", response_model=schemas.AuthTokenResponse)
+def admin_impersonate_user(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin_user: models.User = Depends(require_admin),
+):
+    target = db.query(models.User).filter(models.User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if not target.is_active:
+        raise HTTPException(status_code=400, detail="Аккаунт пользователя деактивирован")
+
+    # 1-hour impersonation token marked with impersonated_by so analytics are not distorted
+    token = create_access_token(
+        target.id,
+        target.email,
+        expires_in=3600,
+        impersonated_by=admin_user.email,
+    )
+    _record_auth_event(db, "admin_impersonate", request, target)
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": target.id,
+            "email": target.email,
+            "full_name": target.full_name,
+            "is_admin": is_user_admin(target),
+            "created_at": target.created_at,
+        },
+    }
 
 # --- Public Visit Tracking & Owner Admin Monitor ---
 @app.post("/api/analytics/visit")

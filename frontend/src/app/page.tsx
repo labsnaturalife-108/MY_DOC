@@ -14,13 +14,14 @@ import { AdminMonitorModal } from "@/components/AdminMonitorModal";
 import { OnboardingGuide } from "@/components/OnboardingGuide";
 import { AuthView } from "@/components/AuthView";
 import { Patient, ChatSession, api } from "@/lib/api";
-import { User, UserPlus, X, Sparkles, Loader2, Trash2, AlertTriangle, HelpCircle } from "lucide-react";
+import { User, UserPlus, X, Sparkles, Loader2, Trash2, AlertTriangle, HelpCircle, Shield, ArrowLeft } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 
 export default function Home() {
   const { language, setLanguage, t } = useLanguage();
-  const { user, isLoading: isAuthLoading, logout } = useAuth();
+  const { user, isLoading: isAuthLoading, isImpersonating, impersonatedByEmail, exitImpersonation, logout } = useAuth();
+  const [isExitingImpersonation, setIsExitingImpersonation] = useState(false);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [activePatient, setActivePatient] = useState<Patient | null>(null);
   const [chatSessions, setChatSessions] = useState<ChatSession[]>([]);
@@ -328,6 +329,48 @@ export default function Home() {
 
       {/* Main Content Area */}
       <main className="flex-1 flex flex-col h-full overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+        {/* Admin Impersonation Banner */}
+        {isImpersonating && user && (
+          <div className="bg-amber-500/15 dark:bg-amber-500/20 border-b border-amber-500/40 px-4 py-2 flex items-center justify-between gap-3 shrink-0 z-40">
+            <div className="flex items-center gap-2 text-xs text-amber-950 dark:text-amber-200 min-w-0">
+              <Shield className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span className="truncate">
+                {language === "ru" ? (
+                  <>
+                    Режим просмотра аккаунта: <strong className="font-bold">{user.email}</strong>
+                    {impersonatedByEmail ? <span className="opacity-75"> (админ: {impersonatedByEmail})</span> : null}
+                  </>
+                ) : (
+                  <>
+                    Inspecting user account: <strong className="font-bold">{user.email}</strong>
+                    {impersonatedByEmail ? <span className="opacity-75"> (admin: {impersonatedByEmail})</span> : null}
+                  </>
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isExitingImpersonation}
+              onClick={async () => {
+                setIsExitingImpersonation(true);
+                try {
+                  await exitImpersonation();
+                } finally {
+                  setIsExitingImpersonation(false);
+                }
+              }}
+              className="px-3 py-1 rounded-lg text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition inline-flex items-center gap-1.5 shrink-0 disabled:opacity-60"
+            >
+              {isExitingImpersonation ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ArrowLeft className="w-3.5 h-3.5" />
+              )}
+              <span>{language === "ru" ? "Вернуться в аккаунт админа" : "Return to Admin"}</span>
+            </button>
+          </div>
+        )}
+
         {/* Top Navigation & Language Header Bar */}
         <header className="h-12 border-b border-zinc-300 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/80 backdrop-blur-md px-6 flex items-center justify-between shrink-0 z-30 shadow-2xs">
           <div className="flex items-center gap-2.5 text-xs">

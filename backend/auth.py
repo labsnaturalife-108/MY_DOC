@@ -102,21 +102,36 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode((data + padding).encode("ascii"))
 
 
-def create_access_token(user_id: int, email: str, expires_in: int = ACCESS_TOKEN_EXPIRE_SECONDS) -> str:
+def create_access_token(
+    user_id: int,
+    email: str,
+    expires_in: int = ACCESS_TOKEN_EXPIRE_SECONDS,
+    impersonated_by: Optional[str] = None,
+) -> str:
     header = {"alg": "HS256", "typ": "JWT"}
     now = int(time.time())
-    payload = {
+    payload: Dict[str, Any] = {
         "sub": str(user_id),
         "email": email,
         "iat": now,
         "exp": now + expires_in,
     }
+    if impersonated_by:
+        payload["impersonated_by"] = impersonated_by
     header_b64 = _b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
     signature = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
     sig_b64 = _b64url_encode(signature)
     return f"{header_b64}.{payload_b64}.{sig_b64}"
+
+
+def is_impersonated_request(authorization: Optional[str]) -> bool:
+    token = _extract_bearer_token(authorization)
+    if not token:
+        return False
+    payload = decode_access_token(token)
+    return bool(payload and payload.get("impersonated_by"))
 
 
 def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
