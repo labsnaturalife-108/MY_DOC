@@ -74,7 +74,7 @@ BIOMARKER_DEFS = [
         r'(?<![a-zA-Zа-яА-Я0-9])(?:хлориди|хлориды|хлор|chloride|cl)(?![a-zA-Zа-яА-Я0-9])(?:\s*\([^)]*\))?[\s:=|\t\n]+(?:s[\s\t\n]+)?([0-9]+(?:[.,][0-9]+)?)',
     ]),
     ('CMP', 'Кальций общий (Ca)', 'ммоль/л', 2.15, 2.55, [
-        r'(?<![a-zA-Zа-яА-Я0-9])(?:калций(?:\s*общ)?|кальций\s*общий|общий\s*кальций|calcium|ca)(?![a-zA-Zа-яА-Я0-9])(?:\s*\([^)]*\))?[\s:=|\t\n]+(?:s[\s\t\n]+)?([0-9]+(?:[.,][0-9]+)?)',
+        r'(?<![a-zA-Zа-яА-Я0-9])(?:калций(?:\s*общ)?|кальций\s*общий|общий\s*кальций|calcium|ca(?!\s*-?\s*125))(?![a-zA-Zа-яА-Я0-9])(?:\s*\([^)]*\))?[\s:=|\t\n]+(?:s[\s\t\n]+)?([0-9]+(?:[.,][0-9]+)?)',
     ]),
     ('CMP', 'Бикарбонат / CO2', 'ммоль/л', 22.0, 29.0, [
         r'(?<![a-zA-Zа-яА-Я0-9])(?:бикарбонат|бикарбонаты|углекислый\s*газ|bicarbonate|co2|hco3)(?![a-zA-Zа-яА-Я0-9])(?:\s*\([^)]*\))?[\s:=|\t\n]+(?:s[\s\t\n]+)?([0-9]+(?:[.,][0-9]+)?)',
@@ -466,6 +466,8 @@ CANONICAL_TARGETS = {
     'crp': ('Другие маркеры', 'С-реактивный белок (СРБ)', 'мг/л', 0.0, 5.0),
     'psa_total': ('Другие маркеры', 'ПСА общий (Total PSA)', 'нг/мл', 0.0, 4.0),
     'psa_free': ('Другие маркеры', 'ПСА свободный (Free PSA)', 'нг/мл', 0.0, 0.5),
+    'ca125': ('Другие маркеры', 'Онкомаркер CA 125', 'Ед/мл', 0.0, 35.0),
+    'he4': ('Другие маркеры', 'Онкомаркер HE-4', 'пмоль/л', 0.0, 140.0),
     'hba1c': ('HbA1c / Диабет', 'Гликированный гемоглобин (HbA1c)', '%', 4.0, 5.7),
     'tsh': ('Другие маркеры', 'ТТГ (Тиреотропный гормон)', 'мЕд/л', 0.4, 4.0),
     'ft4': ('Другие маркеры', 'Т4 свободный', 'пмоль/л', 9.0, 19.0),
@@ -492,17 +494,27 @@ def extract_test_date(text: str, default_date: str, filename: Optional[str] = No
     Extracts the clinical test date (YYYY-MM-DD) from filename or content.
     Prioritizes explicit test/sampling timestamps and ignores patient birth dates.
     """
-    # 1. From filename (e.g. 26042024.jpg -> 2024-04-26, СМ12052024_1.jpg -> 2024-05-12)
+    # 1. From filename (e.g. 07.11.2025_..., 5.06.2026_..., 26042024.jpg, СМ12052024_1.jpg)
     if filename:
+        m_dot = re.search(r'(?:^|_)(\d{1,2})[.\-](\d{2})[.\-](\d{4})', filename)
+        if m_dot:
+            d, m, y = m_dot.groups()
+            if 1 <= int(d) <= 31 and 1 <= int(m) <= 12 and 2020 <= int(y) <= 2035:
+                return f"{y}-{m}-{int(d):02d}"
+        m_iso = re.search(r'(20\d{2})[.\-](\d{2})[.\-](\d{2})', filename)
+        if m_iso:
+            y, m, d = m_iso.groups()
+            if 1 <= int(d) <= 31 and 1 <= int(m) <= 12:
+                return f"{y}-{m}-{d}"
         m_fn = re.search(r'(?:СМ|CM|_|^)(\d{2})(\d{2})(\d{4})', filename)
         if m_fn:
             d, m, y = m_fn.groups()
             if 1 <= int(d) <= 31 and 1 <= int(m) <= 12 and 2020 <= int(y) <= 2035:
                 return f"{y}-{m}-{d}"
     
-    # 2. From explicit text dates (collection date, test date, registration date)
+    # 2. From explicit text dates (collection date, test date, registration date, Ukrainian/Russian/Bulgarian)
     m_txt = re.search(
-        r'(?:материал\s*взет\s*на|дата\s*на\s*вземане|дата\s*на\s*извършване|дата\s*на\s*изследване|от\s*дата|регистрация|справката\s*е\s*отпечатана\s*на)[\s:]+(\d{2})[./](\d{2})[./](\d{4})',
+        r'(?:дата\s*замовлення|дата\s*взяття|дата\s*дослідження|дата\s*забора|дата\s*взятия|дата\s*исследования|материал\s*взет\s*на|дата\s*на\s*вземане|дата\s*на\s*извършване|дата\s*на\s*изследване|от\s*дата|регистрация|справката\s*е\s*отпечатана\s*на)[\s:]+(\d{2})[./](\d{2})[./](\d{4})',
         text or '',
         re.I
     )
@@ -510,13 +522,13 @@ def extract_test_date(text: str, default_date: str, filename: Optional[str] = No
         d, m, y = m_txt.groups()
         return f"{y}-{m}-{d}"
 
-    # 3. From generic dates (skipping patient birth date 26.03.1976)
+    # 3. From generic dates (skipping patient birth date)
     for m in re.finditer(r'(\d{2})[./](\d{2})[./](\d{4})', text or ''):
         d, m, y = m.groups()
         if f"{d}.{m}.{y}" != "26.03.1976" and 2020 <= int(y) <= 2035:
-            start = max(0, m.start() - 30)
+            start = max(0, m.start() - 35)
             prefix = (text or '')[start:m.start()].lower()
-            if not any(w in prefix for w in ["роден", "рожд", "birth", "д.р.", "р.р."]):
+            if not any(w in prefix for w in ["роден", "рожд", "народж", "birth", "д.р.", "р.р."]):
                 return f"{y}-{m}-{d}"
 
     return default_date
@@ -525,29 +537,42 @@ def map_key_to_canonical(name_raw: str) -> Optional[str]:
     s = name_raw.strip().lower()
     
     # Exclude non-measurements, differentials or ratios
-    if any(ex in s for ex in ['nrbc', 'микро rbc', 'макро rbc', 'незрели', 'неутрофил', 'еозинофил', 'лимфоцит', 'моноцит', 'базофил', 'тромбокрит', 'mpv', 'pdw', 'p-lcr', 'венепункция']):
+    if any(ex in s for ex in [
+        'nrbc', 'ядровмісні', 'микро rbc', 'макро rbc', 'незрели', 'незрілі',
+        'неутрофил', 'нейтрофіл', 'нейтрофил', 'еозинофил', 'еозинофіл', 'эозинофил',
+        'лимфоцит', 'лімфоцит', 'моноцит', 'базофил', 'базофіл',
+        'тромбокрит', 'mpv', 'pdw', 'p-lcr', 'венепункция', 'низька щільність',
+        'lhd', 'фактор мікроцитарної', 'maf', 'індекс roma', 'индекс roma',
+        'стандартне відхилення', 'ммоль/моль', 'не-лпвщ', 'non-hdl',
+    ]):
         return None
 
-    # Priority 1: Specific RBC indices BEFORE general RBC/HGB
-    if re.search(r'(?:mcv|ср\.\s*обем\s*на\s*еритроцит|еритроцитите\s*\/\s*mcv)', s):
+    # Priority 1: Specific RBC indices & ESR BEFORE general RBC/HGB
+    if re.search(r'(?:швидкість\s*осідання\s*еритроцитів|скорость\s*оседания\s*эритроцитов|(?<![a-zA-Zа-яА-Я0-9])(?:соэ|суе|шоє|шоэ|esr)(?![a-zA-Zа-яА-Я0-9]))', s):
+        return 'esr'
+    if re.search(r'(?:mcv|ср\.\s*обем\s*на\s*еритроцит|еритроцитите\s*\/\s*mcv|середній\s*об.єм\s*еритроцит|средний\s*объем\s*эритроцит)', s):
         return 'mcv'
-    if re.search(r'(?:mchc|ср\.\s*(?:hgb\s*)?конц\.\s*в\s*еритр|еритроцитите\s*\/\s*mchc|хемогл\.\s*в\s*еритроцитите\s*\/\s*мснс)', s):
+    if re.search(r'(?:mchc|ср\.\s*(?:hgb\s*)?конц\.\s*в\s*еритр|еритроцитите\s*\/\s*mchc|хемогл\.\s*в\s*еритроцитите\s*\/\s*мснс|середня\s*концентрація\s*гемоглобін|средняя\s*концентрация\s*гемоглобин)', s):
         return 'mchc'
-    if re.search(r'(?:mch(?!\s*c)|ср\.\s*hgb\s*съдърж|сьдьрж\.\s*в\s*ер|хемогл\.\s*в\s*еритроцитите\s*\/\s*мсн(?!\s*с))', s):
+    if re.search(r'(?:mch(?!\s*c)|ср\.\s*hgb\s*съдърж|сьдьрж\.\s*в\s*ер|хемогл\.\s*в\s*еритроцитите\s*\/\s*мсн(?!\s*с)|середній\s*вміст\s*гемоглобін|среднее\s*содержание\s*гемоглобин)', s):
         return 'mch'
-    if re.search(r'(?:rdw|девиация\s*на\s*еритр|ширина\s*на\s*разпределение\s*на\s*еритроцитите)', s):
+    if re.search(r'(?:rdw|девиация\s*на\s*еритр|ширина\s*на\s*разпределение\s*на\s*еритроцитите|ширина\s*розподілення\s*еритроцит|ширина\s*распределения\s*эритроцит)', s):
         return 'rdw'
 
+    # Priority 1b: HbA1c BEFORE general Hemoglobin!
+    if re.search(r'(?:hba1c|гликированный\s*гемоглобин|глікований\s*гемоглобін)', s):
+        return 'hba1c'
+
     # Priority 2: General RBC, HGB, WBC, PLT, HCT
-    if re.search(r'(?:брой\s*еритроцити|еритроцити\s*-\s*бр|(?<![a-zA-Zа-яА-Я0-9])rbc\b)', s) and 'урин' not in s and 'моч' not in s and 'седимент' not in s:
+    if re.search(r'(?:брой\s*еритроцити|еритроцити\s*-\s*бр|^еритроцити\b|^эритроциты\b|(?<![a-zA-Zа-яА-Я0-9])rbc\b)', s) and 'урин' not in s and 'моч' not in s and 'седимент' not in s:
         return 'rbc'
-    if re.search(r'(?:концентрация\s*на\s*хемоглобин|хемоглобин|(?<![a-zA-Zа-яА-Я0-9])hgb\b|(?<![a-zA-Zа-яА-Я0-9])hb\b)(?!\s*в\s*еритр)(?!\s*съдърж)', s):
+    if re.search(r'(?:концентрация\s*на\s*хемоглобин|хемоглобин|^гемоглобін\b|^гемоглобин\b|(?<![a-zA-Zа-яА-Я0-9])hgb\b|(?<![a-zA-Zа-яА-Я0-9])hb\b)(?!\s*в\s*еритр)(?!\s*съдърж)', s):
         return 'hgb'
-    if re.search(r'(?:брой\s*левкоцити|левкоцити|(?<![a-zA-Zа-яА-Я0-9])wbc\b)', s) and 'урин' not in s and 'моч' not in s and 'седимент' not in s:
+    if re.search(r'(?:брой\s*левкоцити|левкоцити|^лейкоцити\b|^лейкоциты\b|(?<![a-zA-Zа-яА-Я0-9])wbc\b)', s) and 'урин' not in s and 'моч' not in s and 'седимент' not in s:
         return 'wbc'
-    if re.search(r'(?:брой\s*тромбоцити|тромбоцити|(?<![a-zA-Zа-яА-Я0-9])plt\b)', s):
+    if re.search(r'(?:брой\s*тромбоцити|^тромбоцити\b|^тромбоциты\b|(?<![a-zA-Zа-яА-Я0-9])plt\b)', s) and 'об' not in s and 'розподіл' not in s and 'распредел' not in s:
         return 'plt'
-    if re.search(r'(?:хематокрит|гематокрит|(?<![a-zA-Zа-яА-Я0-9])hct\b)', s):
+    if re.search(r'(?:хематокрит|гематокрит|(?<![a-zA-Zа-яА-Я0-9])hct\b|(?<![a-zA-Zа-яА-Я0-9])ht\b)', s):
         return 'hct'
 
     # Priority 3: Urinalysis
@@ -562,11 +587,15 @@ def map_key_to_canonical(name_raw: str) -> Optional[str]:
     if re.search(r'(?:белтък\s*урина|белок\s*в\s*моче|протеин\s*урина)', s):
         return 'urine_protein'
 
-    # Priority 4: eGFR and Creatinine
-    if re.search(r'(?:egfr|ckd\s*epi|скф)', s):
+    # Priority 4: eGFR, Creatinine, Total Protein, Albumin
+    if re.search(r'(?:egfr|ckd\s*epi|скф|шкл)', s):
         return 'egfr'
-    if re.search(r'(?:креатинин|creat|(?<![a-zA-Zа-яА-Я0-9])crea\b)', s) and 'урин' not in s and 'моч' not in s:
+    if re.search(r'(?:креатинин|креатинін|creat|(?<![a-zA-Zа-яА-Я0-9])crea\b)', s) and 'урин' not in s and 'моч' not in s:
         return 'creatinine'
+    if re.search(r'(?:общий\s*белок|загальний\s*білок|total\s*protein)', s) and 'урин' not in s and 'моч' not in s:
+        return 'protein_total'
+    if re.search(r'(?:альбумин|альбумін|албумин|alb[uú]min)', s) and 'урин' not in s and 'моч' not in s:
+        return 'albumin'
 
     # Priority 4b: Liver enzymes (AST, ALT)
     if re.search(r'(?<![a-zA-Zа-яА-Я0-9])(?:асат|аст|ast|sgot)(?![a-zA-Zа-яА-Я0-9])', s) and 'възр' not in s and 'возр' not in s:
@@ -575,35 +604,35 @@ def map_key_to_canonical(name_raw: str) -> Optional[str]:
         return 'alt'
 
     # Priority 5: Glucose, BUN, Electrolytes, CRP
-    if re.search(r'(?:глюкоза|glucose|(?<![a-zA-Zа-яА-Я0-9])glu\b)', s) and 'урин' not in s and 'моч' not in s:
+    if re.search(r'(?:глюкоза|глюкози|glucose|(?<![a-zA-Zа-яА-Я0-9])glu\b)', s) and 'урин' not in s and 'моч' not in s:
         return 'glucose'
-    if re.search(r'(?:урея|мочевина|bun|urea)', s):
+    if re.search(r'(?:урея|мочевина|сечовина|bun|urea)', s):
         return 'urea'
-    if re.search(r'(?:калий|potassium|(?<![a-zA-Zа-яА-Я0-9])k\b)', s):
+    if re.search(r'(?:калий|калій|potassium|(?<![a-zA-Zа-яА-Я0-9])k\b)', s):
         return 'potassium'
-    if re.search(r'(?:натрий|sodium|(?<![a-zA-Zа-яА-Я0-9])na\b)', s):
+    if re.search(r'(?:натрий|натрій|sodium|(?<![a-zA-Zа-яА-Я0-9])na\b)', s):
         return 'sodium'
     if re.search(r'(?:хлориди|хлориды|хлор|chloride|(?<![a-zA-Zа-яА-Я0-9])cl\b|(?<![a-zA-Zа-яА-Я0-9])c1\b)', s):
         return 'chloride'
-    if re.search(r'(?:калций|кальций|calcium|(?<![a-zA-Zа-яА-Я0-9])ca\b)', s):
+    if re.search(r'(?:калций|кальций|кальцій|calcium|(?<![a-zA-Zа-яА-Я0-9])ca\b)', s):
         return 'calcium'
-    if re.search(r'(?:с\s*реактивен|с-реактивный|срб|crp)', s):
+    if re.search(r'(?:с\s*реактивен|с-реактивный|с-реактивний|срб|crp)', s):
         return 'crp'
 
-    # Priority 6: Lipids
-    if re.search(r'(?:ldl|лпнп)', s):
+    # Priority 6: Lipids (LDL / HDL BEFORE Total Cholesterol!)
+    if re.search(r'(?:ldl|лпнп|лпнщ|низької\s*щільності|низкой\s*плотности)', s):
         return 'ldl'
-    if re.search(r'(?:hdl|лпвп)', s) and 'non-hdl' not in s:
+    if re.search(r'(?:hdl|лпвп|лпвщ|високої\s*щільності|высокой\s*плотности)', s) and 'non-hdl' not in s:
         return 'hdl'
-    if re.search(r'(?:общ\s*холестерол|общий\s*холестерин|cholesterol|chol\b)', s):
+    if re.search(r'(?:общ\s*холестерол|общий\s*холестерин|загальний\s*холестерин|^холестерин\b|cholesterol|chol\b)', s):
         return 'cholesterol'
-    if re.search(r'(?:триглицериди|триглицериды|triglycerides|(?<![a-zA-Zа-яА-Я0-9])tg\b)', s):
+    if re.search(r'(?:триглицериди|триглицериды|тригліцериди|triglycerides|(?<![a-zA-Zа-яА-Я0-9])tg\b)', s):
         return 'triglycerides'
-    if re.search(r'(?:липопротеин\s*\(?а\)?|lipoprotein\s*\(?a\)?|lp\s*\(?a\)?)', s):
+    if re.search(r'(?:липопротеин\s*\(?а\)?|ліпопротеїн\s*\(?а\)?|lipoprotein\s*\(?a\)?|lp\s*\(?a\)?)', s):
         return 'lpa'
 
-    # Priority 7: Other
-    if re.search(r'(?:пикочна\s*киселина|мочевая\s*кислота|лина\s*ua|uric\s*acid)', s):
+    # Priority 7: Other (Hormones, Vitamins, Oncology)
+    if re.search(r'(?:пикочна\s*киселина|мочевая\s*кислота|сечова\s*кислота|лина\s*ua|uric\s*acid)', s):
         return 'uric_acid'
     if re.search(r'(?:феритин|ферритин|ferritin)', s):
         return 'ferritin'
@@ -611,23 +640,25 @@ def map_key_to_canonical(name_raw: str) -> Optional[str]:
         return 'psa_total'
     if re.search(r'(?:free\s*psa|свободен\s*psa|свободный\s*пса)', s):
         return 'psa_free'
-    if re.search(r'(?:hba1c|гликированный)', s):
-        return 'hba1c'
-    if re.search(r'(?:витамин\s*d|25-oh|vit\s*d)', s):
+    if re.search(r'(?:онкомаркер.*(?:са|ca)\s*-?\s*125|(?:са|ca)\s*-?\s*125)', s):
+        return 'ca125'
+    if re.search(r'(?:онкомаркер.*(?:не|he)\s*-?\s*4|(?<![a-zA-Zа-яА-Я0-9])(?:не|he)\s*-\s*4\b)', s):
+        return 'he4'
+    if re.search(r'(?:витамин\s*[дd]|вітамін\s*[дd]|25-гідроксивітамін|25-oh|vit\s*d)', s):
         return 'vit_d'
-    if re.search(r'(?:витамин\s*[bв]12|vit(?:amin)?\s*\.?\s*[bв]12|цианокобаламин|b12)', s):
+    if re.search(r'(?:витамин\s*[bв]12|вітамін\s*[bв]12|vit(?:amin)?\s*\.?\s*[bв]12|цианокобаламин|ціанокобаламін|cyanocobalamin|\bb12\b)', s):
         return 'vit_b12'
-    if re.search(r'(?:магнезий|магний|magnesium)', s):
+    if re.search(r'(?:магнезий|магний|магній|magnesium)', s):
         return 'magnesium'
     if re.search(r'(?:фосфор|phosphorus)', s):
         return 'phosphorus'
-    if re.search(r'(?:сывороточное\s*железо|железо|iron)', s):
+    if re.search(r'(?:сывороточное\s*железо|железо|залізо|iron)', s):
         return 'iron'
     if re.search(r'(?:цинк|zinc)', s):
         return 'zinc'
-    if re.search(r'(?:ттг|tsh)', s):
+    if re.search(r'(?:тиреотропний\s*гормон|тиреотропный\s*гормон|ттг|(?<![a-zA-Zа-яА-Я0-9])tsh\b)', s):
         return 'tsh'
-    if re.search(r'(?:ft4|т4\s*свободный)', s):
+    if re.search(r'(?:ft4|т4\s*свободный|т4\s*вільний)', s):
         return 'ft4'
 
     return None
@@ -715,14 +746,91 @@ def parse_lab_metrics(
                     add_metric(ckey, val, block_date, f"Выписка стационара ({filename or ''})")
 
     # -------------------------------------------------------------
-    # Pass 2: Inline Semi-colon & Hyphen pairs in entire text
+    # Pass 2A: Columnar / Tabular PDF rows (Synevo, Dila, Invitro, Helix, EU labs)
+    # Runs BEFORE hyphen-pair parsing so reference ranges like "3.9 - 10.2" never shadow real values.
     # -------------------------------------------------------------
-    pairs = re.findall(r'(?:;|\n|^)\s*([^;:\n\r]+?)\s*[-:]\s*([0-9]+(?:[.,][0-9]+)?)(?:\s*;|\s*$|\s*\n)', text)
-    for k_raw, v_raw in pairs:
+    UNIT_TOKEN_RE = re.compile(
+        r'^(?:%|г/л|г/дл|г/мл|мг/л|мг/дл|мкг/л|мкг/дл|мкг/мл|нг/мл|пг/мл|пг|фл|fl|ммоль/л|мкмоль/л|нмоль/л|пмоль/л|ммоль/моль|ед/л|ед/мл|од/мл|мед/л|мкмо/мл|т/л|г/л|мм/ч|мм/год|10\^|mmol|umol|nmol|pmol|mg|ug|µg|ng|pg|u/l|iu/l|g/l|g/dl)',
+        re.I
+    )
+    lines = text.splitlines()
+    for idx, line in enumerate(lines):
+        # Collapse leading/trailing noise; split columns separated by 2+ spaces
+        stripped = line.strip()
+        if not stripped or len(stripped) < 4:
+            continue
+        cols = re.split(r'\s{2,}', stripped)
+        if len(cols) < 2:
+            continue
+        k_raw = cols[0].strip()
+        # Skip hyphen-wrapped continuation lines like "B12, cyanocobalamin), біотин-"
+        if k_raw.endswith("-") and len(cols) >= 2 and not UNIT_TOKEN_RE.match(cols[2] if len(cols) > 2 else ""):
+            continue
+        # Value must be in column 2 (the Result column)
+        m_val = re.match(r'^([<>]?\s*[0-9]+(?:[.,][0-9]+)?)\s*\*?$', cols[1].strip())
+        if not m_val:
+            continue
+        v_raw = m_val.group(1)
+        unit_raw = cols[2].strip() if len(cols) >= 3 else ""
+
+        # If column 3 exists, verify it looks like a unit or reference range (avoids matching far-right comments)
+        if unit_raw and not UNIT_TOKEN_RE.match(unit_raw) and not re.match(r'^[<>≤≥]?\s*[0-9]', unit_raw):
+            continue
+
+        # Skip header/metadata/reference-only lines
+        if any(skip in k_raw.lower() for skip in [
+            "дата ", "пацієнт", "пациент", "клієнт", "клиент", "вік", "возраст",
+            "замовлення", "заказ", "відділення", "аналізатор", "анализатор",
+            "діти", "дети", "дорослі", "взрослые", "чоловіки", "мужчины",
+            "жінки", "женщины", "вагітн", "беременн", "достатній", "дефіцит",
+            "недостатність", "оптимальний", "репродуктивний", "постменопауза",
+        ]):
+            continue
+
         ckey = map_key_to_canonical(k_raw)
+        if not ckey:
+            # Check wrapped multi-line metric names (combine previous 1-2 lines' left column)
+            prev_parts = []
+            for back in (2, 1):
+                if idx - back >= 0:
+                    prev_left = re.split(r'\s{2,}', lines[idx - back].strip())[0].strip()
+                    if prev_left and not re.match(r'^[\d<>≤≥]', prev_left):
+                        prev_parts.append(prev_left)
+            if prev_parts:
+                combined_name = " ".join(prev_parts + [k_raw])
+                ckey = map_key_to_canonical(combined_name)
+
+        if not ckey:
+            continue
+
+        # Skip alternate-unit duplicate rows (e.g., HbA1c in mmol/mol instead of %)
+        if ckey == "hba1c" and ("ммоль/моль" in unit_raw.lower() or "mmol/mol" in unit_raw.lower()):
+            continue
+
         val = _clean_val(v_raw)
-        if ckey and val is not None:
-            add_metric(ckey, val, base_date, f"Анализ ({filename or ''})")
+        if val is not None:
+            add_metric(ckey, val, base_date, f"Бланк анализа ({filename or ''})")
+
+    # -------------------------------------------------------------
+    # Pass 2B: Inline Semi-colon & Hyphen pairs in entire text (epicrises)
+    # Line-by-line to prevent regex backtracking on wide layout-padded PDFs.
+    # -------------------------------------------------------------
+    for line in lines:
+        for seg in line.split(";"):
+            seg = seg.strip()
+            if not seg or len(seg) > 120:
+                continue
+            m_pair = re.match(r'^([^:\n\r]+?)\s*[-:]\s*([0-9]+(?:[.,][0-9]+)?)$', seg)
+            if not m_pair:
+                continue
+            k_raw = m_pair.group(1).strip()
+            # Reject reference ranges like "3.9 - 10.2" where left side ends with a digit
+            if re.search(r'\d\s*$', k_raw):
+                continue
+            ckey = map_key_to_canonical(k_raw)
+            val = _clean_val(m_pair.group(2))
+            if ckey and val is not None:
+                add_metric(ckey, val, base_date, f"Анализ ({filename or ''})")
 
     # -------------------------------------------------------------
     # Pass 3: Template-specific profiles (BODIMED, LINA, Тошкина, RAMUS)

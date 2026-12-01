@@ -462,7 +462,10 @@ export const api = {
       method: "POST",
       body: formData,
     });
-    if (!res.ok) throw new Error("Failed to upload document");
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Failed to upload document (HTTP ${res.status})`);
+    }
     invalidateApiCache(`folders:${patientId}`, `docs:${patientId}`, `labs:${patientId}`, `prevent:${patientId}`);
     return res.json();
   },
